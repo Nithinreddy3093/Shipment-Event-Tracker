@@ -1,0 +1,78 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TripStatus {
+  open
+  closed
+}
+
+model Trip {
+  id           Int            @id @default(autoincrement())
+  origin       String
+  destination  String
+  plannedStart DateTime?      @map("planned_start") @db.Timestamptz(6)
+  plannedEnd   DateTime?      @map("planned_end") @db.Timestamptz(6)
+  status       TripStatus     @default(open)
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  closedAt     DateTime?      @map("closed_at") @db.Timestamptz(6)
+  agreement    TripAgreement?
+  events       TripEvent[]
+
+  @@index([status])
+  @@map("trips")
+}
+
+model TripAgreement {
+  id           Int      @id @default(autoincrement())
+  tripId       Int      @unique @map("trip_id")
+  deliveryDate DateTime @map("delivery_date") @db.Date
+  terms        String
+  recordedAt   DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  trip         Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  @@map("trip_agreements")
+}
+
+model EventCatalogue {
+  code              String      @id
+  name              String
+  sequenceOrder     Int         @unique @map("sequence_order")
+  active            Boolean     @default(true)
+  isFixedSequence   Boolean     @default(true) @map("is_fixed_sequence")
+  repeatable        Boolean     @default(false)
+  requiresAgreement Boolean     @default(false) @map("requires_agreement")
+  requiredAttribute String?     @map("required_attribute")
+  updatedAt         DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  events            TripEvent[]
+
+  @@map("event_catalogue")
+}
+
+model TripEvent {
+  id                 Int            @id @default(autoincrement())
+  tripId             Int            @map("trip_id")
+  eventCode          String         @map("event_code")
+  occurredAt         DateTime       @map("occurred_at") @db.Timestamptz(6)
+  recordedAt         DateTime       @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedBy         String         @default("system") @map("recorded_by")
+  attributes         Json?
+  vehicleNo          String?        @map("vehicle_no")
+  gateRegisterNo     String?        @unique @map("gate_register_no")
+  quantity           Decimal?       @db.Decimal(18, 4)
+  occurrenceId       String?        @map("occurrence_id")
+  requestId          String?        @unique @map("request_id")
+  requestPayloadHash String?        @map("request_payload_hash")
+  trip               Trip           @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  catalogue          EventCatalogue @relation(fields: [eventCode], references: [code], onDelete: Restrict)
+
+  @@unique([tripId, eventCode, occurrenceId])
+  @@index([tripId, occurredAt, id])
+  @@index([tripId, eventCode])
+  @@map("trip_events")
+}
