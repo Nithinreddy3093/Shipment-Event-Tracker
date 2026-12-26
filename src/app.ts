@@ -76,6 +76,20 @@ export function createApp({ prisma, clockSkewMinutes = 2 }: AppDependencies): Ex
 
   app.use('/', createApiRouter(tripController, catalogueController));
 
+  const dashboardCandidates = [
+    path.resolve(process.cwd(), 'dashboard', 'dist'),
+    path.resolve(__dirname, '..', '..', '..', 'dashboard', 'dist'),
+  ];
+  const dashboardDir = dashboardCandidates.find((dir) =>
+    fs.existsSync(path.join(dir, 'index.html')),
+  );
+  if (dashboardDir) {
+    app.use('/assets', express.static(path.join(dashboardDir, 'assets')));
+    app.get('/', (_req, res) => {
+      res.sendFile(path.join(dashboardDir, 'index.html'));
+    });
+  }
+
   app.use(notFoundHandler);
   app.use(errorHandler);
 
