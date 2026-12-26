@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: shipment-event-tracker
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: '3000'
+      - key: CLOCK_SKEW_MINUTES
+        value: '2'
+      - key: DATABASE_URL
+        fromDatabase:
+          name: shipment-event-tracker-db
+          property: connectionString
+
+databases:
+  - name: shipment-event-tracker-db
+    databaseName: shipment_tracker
+    user: shipment_tracker
+    plan: free

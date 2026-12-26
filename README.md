@@ -52,6 +52,7 @@ Docker Compose will:
 4. Start the API at `http://localhost:3000`.
 
 - **API Base URL:** `http://localhost:3000`
+- **Web Dashboard:** `http://localhost:3000` (React + Vite UI built into `dashboard/dist` and served by Express)
 - **Swagger UI:** `http://localhost:3000/docs`
 - **OpenAPI JSON:** `http://localhost:3000/openapi.json`
 - **Health Check:** `http://localhost:3000/health`
@@ -105,6 +106,7 @@ docker compose down
 | Method & Path | Description |
 |---|---|
 | `POST /trips` | Create a trip (`201`, `{ trip_id, status: "open" }`) |
+| `GET /trips` | List trips with progress summary (optional dashboard helper route) |
 | `POST /trips/:id/agreement` | Record trip agreement (`200`) |
 | `POST /trips/:id/events` | Record an ordered shipment event (`201`, `{ event_id, recorded_at }`) |
 | `GET /trips/:id/events` | List recorded events for a trip (UTC timestamps) |
@@ -172,6 +174,29 @@ npm run format:check
 - **Unit tests (`tests/unit/`):** Strict ISO-8601 timezone parsing, calendar date validation, UTC ISO formatting, IST 12-hour AM/PM formatting (including midnight, noon, day rollover, and the PDF example `21 Dec 2026, 04:56 PM IST`), 2-minute clock skew boundaries, RFC 4180 CSV escaping, canonical SHA-256 idempotency hashing, and Zod validators.
 - **Integration tests (`tests/integration/api.test.ts`):** Full trip/agreement/event lifecycle, strict event order, duplicate prevention, missing/invalid attributes, case-insensitive global `gate_register_no` uniqueness, agreement prerequisite for `capacity_lock_confirmed`, invalid/future/out-of-order/equal timestamps, repeated `loading_completed` with distinct and duplicate `occurrence_id`s, identical `request_id` retries (including across timezone offsets and after trip closure), `request_id` payload-mismatch conflicts, catalogue renames and deactivation rules, next-event calculation, premature and valid trip closure, closed-trip modification rejection, unknown trip/event handling, and IST CSV output.
 - **Concurrency tests (`tests/integration/concurrency.test.ts`):** Concurrent identical `request_id` retries, concurrent duplicate non-repeatable events, racing step 1 vs step 2 submissions, cross-trip `gate_register_no` races, cross-trip `request_id` races, concurrent valid `loading_completed` submissions with distinct `occurrence_id`s, and concurrent close requests.
+
+## Dashboard Development
+
+The optional React dashboard lives in `dashboard/` and consumes the live API (zero hardcoded data):
+
+```bash
+cd dashboard
+npm install
+npm run build   # Builds static bundle into dashboard/dist, served by Express at /
+npm run dev     # Optional hot-reload dev server at http://localhost:5173 (proxies API to :3000)
+```
+
+## Deploying Live (Render Blueprint)
+
+A single-service Blueprint is included at [`render.yaml`](./render.yaml) (Docker web service + managed PostgreSQL 16 database):
+
+1. Push this repository to GitHub.
+2. In [Render](https://dashboard.render.com), click **New + → Blueprint**.
+3. Select your `Shipment-Event-Tracker` repository and click **Apply**.
+4. Render provisions PostgreSQL, sets `DATABASE_URL`, builds both the React dashboard and Express API, runs `prisma migrate deploy` + `seed.js`, and exposes one public URL serving:
+   - `/` — Live React dashboard
+   - `/docs` — Swagger UI
+   - `/trips`, `/catalogue`, `/health` — REST API
 
 ## Design Decisions & Assumptions
 

@@ -59,8 +59,8 @@
 
 - **No authentication or RBAC:** Any caller can create trips, edit the catalogue, record events, and supply `X-Recorded-By`.
 - **Single-database monolith:** No background job queue, metrics, or distributed tracing. Appropriate for this problem size, though production deployment would add structured logging (e.g., Pino) and request correlation IDs.
-- **No pagination on `GET /trips/:id/events`:** Each trip typically has 7 to a few dozen events (including repeated loads), so returning the full list is fine today.
-- **No list/search endpoint for trips (`GET /trips`):** Intentionally omitted to stay strictly scoped to the 9 required endpoints in the case study.
+- **No pagination on `GET /trips/:id/events` or `GET /trips`:** Each trip typically has 7 to a few dozen events (including repeated loads), so returning the full list is fine today.
+- **Dashboard helper route `GET /trips`:** Added solely so the optional React dashboard can display real trips from PostgreSQL; all 9 assignment routes and business rules remain unchanged.
 - **No CSV formula-injection prefixing:** Standard RFC 4180 quoting is used. If untrusted user input were allowed into `Recorded By` or catalogue names in a spreadsheet-heavy workflow, prefixing leading `=`, `+`, `-`, `@` characters should be evaluated.
 
 ## 4. What I Would Build Next
