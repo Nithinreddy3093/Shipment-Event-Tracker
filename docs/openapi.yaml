@@ -1,0 +1,585 @@
+openapi: 3.0.3
+info:
+  title: Shipment Event Tracker API
+  version: 1.0.0
+  description: |
+    REST API for managing freight trips, enforcing a strict ordered sequence of shipment events,
+    guaranteeing idempotent retries, exporting IST timelines as CSV, and controlling trip closure.
+
+    **Note on event code spelling:** In the case study PDF table, narrow column width wraps
+    `capacity_lock_confirmed` across two lines (`capacity_lock_confirm` / `ed`). Rule 5 confirms
+    the canonical code is `capacity_lock_confirmed`.
+servers:
+  - url: http://localhost:3000
+    description: Local development server
+tags:
+  - name: Trips
+    description: Create trips, record agreements, inspect progress, export timelines, and close trips
+  - name: Events
+    description: Record and retrieve ordered shipment events for a trip
+  - name: Catalogue
+    description: Inspect and update the event catalogue
+  - name: Health
+    description: Service health check
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      responses:
+        '200':
+          description: Service is running
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+
+  /trips:
+    post:
+      tags: [Trips]
+      summary: Create a new freight trip
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTripRequest'
+            examples:
+              basic:
+                value:
+                  origin: Mumbai
+                  destination: Bengaluru
+                  planned_start: '2026-12-21T08:00:00+05:30'
+                  planned_end: '2026-12-23T18:00:00+05:30'
+      responses:
+        '201':
+          description: Trip created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateTripResponse'
+              example:
+                trip_id: 1
+                status: open
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /trips/{id}/agreement:
+    post:
+      tags: [Trips]
+      summary: Record the trip agreement
+      description: Must be recorded before the `capacity_lock_confirmed` event can be submitted.
+      parameters:
+        - $ref: '#/components/parameters/TripId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAgreementRequest'
+            example:
+              delivery_date: '2026-12-25'
+              terms: Standard SLA, detention charges after 6 hours
+      responses:
+        '200':
+          description: Agreement recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgreementResponse'
+              example:
+                trip_id: 1
+                delivery_date: '2026-12-25'
+                terms: Standard SLA, detention charges after 6 hours
+                recorded_at: '2026-12-21T05:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /trips/{id}/events:
+    post:
+      tags: [Events]
+      summary: Record a shipment event for a trip
+      description: |
+        Enforces strict event sequence, uniqueness, timestamp validation (UTC storage, max 2-minute
+        future skew, monotonic non-decreasing timestamps), required attributes, agreement
+        prerequisite, deactivation checks, and idempotency via `request_id`.
+      parameters:
+        - $ref: '#/components/parameters/TripId'
+        - name: X-Recorded-By
+          in: header
+          required: false
+          description: Optional actor name stored in `recorded_by` and shown in the CSV export (defaults to `system`).
+          schema:
+            type: string
+            maxLength: 100
+          example: ops-user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordEventRequest'
+            examples:
+              demandEntry:
+                summary: Step 1 - Demand Entry Recorded
+                value:
+                  event_code: demand_entry_recorded
+                  occurred_at: '2026-12-21T10:30:00+05:30'
+                  request_id: r-1001
+              vehicleAssigned:
+                summary: Step 5 - Vehicle Assigned
+                value:
+                  event_code: vehicle_assigned
+                  occurred_at: '2026-12-21T11:15:00+05:30'
+                  attributes:
+                    vehicle_no: MH-12-AB-1234
+                  request_id: r-1005
+              gateEntry:
+                summary: Step 6 - Gate Entry Recorded
+                value:
+                  event_code: gate_entry_recorded
+                  occurred_at: '2026-12-21T11:30:00+05:30'
+                  attributes:
+                    gate_register_no: GR-2026-0001
+                  request_id: r-1006
+              loadingCompleted:
+                summary: Step 7 - Loading Completed (repeatable)
+                value:
+                  event_code: loading_completed
+                  occurred_at: '2026-12-21T12:00:00+05:30'
+                  attributes:
+                    quantity: 25.5
+                  occurrence_id: load-1
+                  request_id: r-1007
+      responses:
+        '201':
+          description: Event recorded (or original result returned for an identical `request_id` retry)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordEventResponse'
+              example:
+                event_id: 55
+                recorded_at: '2026-12-21T05:01:12Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Business rule conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                outOfOrder:
+                  value:
+                    error: Demand Entry Recorded has to be recorded first.
+                duplicateGateRegister:
+                  value:
+                    error: Gate register number "GR-2026-0001" is already used on another trip. Provide a unique gate_register_no.
+                missingAgreement:
+                  value:
+                    error: A trip agreement has to be recorded before Capacity Lock Confirmed. Record the agreement first and try again.
+
+    get:
+      tags: [Events]
+      summary: List all recorded events for a trip
+      parameters:
+        - $ref: '#/components/parameters/TripId'
+      responses:
+        '200':
+          description: Ordered list of recorded events (timestamps in UTC ISO-8601)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TripEventResponse'
+              example:
+                - event_id: 1
+                  event_code: demand_entry_recorded
+                  event_name: Demand Entry Recorded
+                  sequence_order: 1
+                  occurred_at: '2026-12-21T05:00:00Z'
+                  recorded_at: '2026-12-21T05:01:12Z'
+                  recorded_by: system
+                  attributes: null
+                  occurrence_id: null
+                  request_id: r-1001
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /trips/{id}/next-event:
+    get:
+      tags: [Trips]
+      summary: Get the single next required event for a trip
+      parameters:
+        - $ref: '#/components/parameters/TripId'
+      responses:
+        '200':
+          description: Next expected event, or null if all required events are recorded or trip is closed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NextEventResponse'
+              examples:
+                hasNext:
+                  value:
+                    next:
+                      code: demand_entry_recorded
+                      name: Demand Entry Recorded
+                complete:
+                  value:
+                    next: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /trips/{id}/timeline.csv:
+    get:
+      tags: [Trips]
+      summary: Export the trip event timeline as CSV in IST
+      description: |
+        Returns RFC 4180 CSV with exact columns: `#`, `Event`, `Occurred At`, `Recorded At`, `Recorded By`.
+        All timestamps are formatted in IST (`Asia/Kolkata`) using 12-hour format with AM/PM.
+      parameters:
+        - $ref: '#/components/parameters/TripId'
+      responses:
+        '200':
+          description: CSV file download
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+                example: attachment; filename="trip-1-timeline.csv"
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: |
+                #,Event,Occurred At,Recorded At,Recorded By
+                1,Demand Entry Recorded,"21 Dec 2026, 04:56 PM IST","21 Dec 2026, 04:57 PM IST",system
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /trips/{id}/close:
+    post:
+      tags: [Trips]
+      summary: Close a trip
+      description: Allowed only after events 1 through 6 and at least one `loading_completed` event have been recorded.
+      parameters:
+        - $ref: '#/components/parameters/TripId'
+      responses:
+        '200':
+          description: Trip closed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloseTripResponse'
+              example:
+                trip_id: 1
+                status: closed
+                closed_at: '2026-12-21T07:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Trip cannot be closed due to missing events or already closed state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: 'Trip 1 cannot be closed yet. Record these missing events first: Gate Entry Recorded, Loading Completed.'
+
+  /catalogue:
+    get:
+      tags: [Catalogue]
+      summary: List all events in the catalogue in fixed sequence order
+      responses:
+        '200':
+          description: Ordered event catalogue
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CatalogueItemResponse'
+
+  /catalogue/{code}:
+    put:
+      tags: [Catalogue]
+      summary: Update an event's display name or active flag
+      description: Events that belong to the fixed sequence cannot be deactivated (returns 409).
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+          example: demand_entry_recorded
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCatalogueRequest'
+            example:
+              name: Demand Logged
+      responses:
+        '200':
+          description: Updated catalogue entry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogueItemResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+components:
+  parameters:
+    TripId:
+      name: id
+      in: path
+      required: true
+      description: Positive integer trip ID
+      schema:
+        type: integer
+        minimum: 1
+      example: 1
+
+  responses:
+    BadRequest:
+      description: Invalid request syntax, field type, or required value
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: occurred_at is required. Provide an ISO-8601 timestamp with a timezone offset or Z.
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: Trip 999 was not found. Check the trip ID and try again.
+    Conflict:
+      description: Business rule conflict
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error: Demand Entry Recorded has to be recorded first.
+
+  schemas:
+    CreateTripRequest:
+      type: object
+      required: [origin, destination]
+      properties:
+        origin:
+          type: string
+          minLength: 1
+          maxLength: 200
+        destination:
+          type: string
+          minLength: 1
+          maxLength: 200
+        planned_start:
+          type: string
+          format: date-time
+          description: Optional ISO-8601 timestamp with timezone offset or Z
+        planned_end:
+          type: string
+          format: date-time
+          description: Optional ISO-8601 timestamp with timezone offset or Z (must not precede planned_start)
+
+    CreateTripResponse:
+      type: object
+      required: [trip_id, status]
+      properties:
+        trip_id:
+          type: integer
+        status:
+          type: string
+          enum: [open]
+
+    CreateAgreementRequest:
+      type: object
+      required: [delivery_date, terms]
+      properties:
+        delivery_date:
+          type: string
+          format: date
+          example: '2026-12-25'
+        terms:
+          type: string
+          minLength: 1
+          maxLength: 2000
+
+    AgreementResponse:
+      type: object
+      required: [trip_id, delivery_date, terms, recorded_at]
+      properties:
+        trip_id:
+          type: integer
+        delivery_date:
+          type: string
+          format: date
+        terms:
+          type: string
+        recorded_at:
+          type: string
+          format: date-time
+
+    RecordEventRequest:
+      type: object
+      required: [event_code, occurred_at]
+      properties:
+        event_code:
+          type: string
+          example: vehicle_assigned
+        occurred_at:
+          type: string
+          format: date-time
+          example: '2026-12-21T10:30:00+05:30'
+        attributes:
+          type: object
+          additionalProperties: true
+        occurrence_id:
+          type: string
+          description: Required and unique per trip for `loading_completed`; disallowed for non-repeatable events
+        request_id:
+          type: string
+          description: Optional idempotency key for safe retries
+
+    RecordEventResponse:
+      type: object
+      required: [event_id, recorded_at]
+      properties:
+        event_id:
+          type: integer
+        recorded_at:
+          type: string
+          format: date-time
+
+    TripEventResponse:
+      type: object
+      required:
+        [event_id, event_code, event_name, sequence_order, occurred_at, recorded_at, recorded_by]
+      properties:
+        event_id:
+          type: integer
+        event_code:
+          type: string
+        event_name:
+          type: string
+        sequence_order:
+          type: integer
+        occurred_at:
+          type: string
+          format: date-time
+        recorded_at:
+          type: string
+          format: date-time
+        recorded_by:
+          type: string
+        attributes:
+          type: object
+          nullable: true
+          additionalProperties: true
+        occurrence_id:
+          type: string
+          nullable: true
+        request_id:
+          type: string
+          nullable: true
+
+    NextEventResponse:
+      type: object
+      required: [next]
+      properties:
+        next:
+          type: object
+          nullable: true
+          required: [code, name]
+          properties:
+            code:
+              type: string
+            name:
+              type: string
+
+    CloseTripResponse:
+      type: object
+      required: [trip_id, status, closed_at]
+      properties:
+        trip_id:
+          type: integer
+        status:
+          type: string
+          enum: [closed]
+        closed_at:
+          type: string
+          format: date-time
+
+    CatalogueItemResponse:
+      type: object
+      required:
+        [code, name, order, active, is_fixed_sequence, repeatable, requires_agreement]
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        order:
+          type: integer
+        active:
+          type: boolean
+        is_fixed_sequence:
+          type: boolean
+        repeatable:
+          type: boolean
+        requires_agreement:
+          type: boolean
+        required_attribute:
+          type: string
+          nullable: true
+
+    UpdateCatalogueRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 150
+        active:
+          type: boolean
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
