@@ -34,6 +34,15 @@ export class TripController {
     }
   };
 
+  list = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const result = await this.tripService.listTrips();
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  };
+
   recordAgreement = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const tripId = Number(req.params.id);

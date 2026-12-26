@@ -3,6 +3,21 @@ export interface CreateTripResponse {
   status: 'open';
 }
 
+export interface TripSummaryResponse {
+  trip_id: number;
+  origin: string;
+  destination: string;
+  planned_start: string | null;
+  planned_end: string | null;
+  status: 'open' | 'closed';
+  created_at: string;
+  closed_at: string | null;
+  has_agreement: boolean;
+  completed_events: number;
+  total_required_events: number;
+  loading_count: number;
+}
+
 export interface AgreementResponse {
   trip_id: number;
   delivery_date: string;

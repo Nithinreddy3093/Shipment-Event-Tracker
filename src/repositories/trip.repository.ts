@@ -15,6 +15,11 @@ export interface CreateAgreementData {
   terms: string;
 }
 
+export interface TripWithSummaryRow extends Trip {
+  agreement: { id: number } | null;
+  events: Array<{ eventCode: string }>;
+}
+
 export class TripRepository {
   async create(db: DbClient, data: CreateTripData): Promise<Trip> {
     return db.trip.create({
@@ -24,6 +29,16 @@ export class TripRepository {
         plannedStart: data.plannedStart ?? null,
         plannedEnd: data.plannedEnd ?? null,
       },
+    });
+  }
+
+  async findAllWithSummary(db: DbClient): Promise<TripWithSummaryRow[]> {
+    return db.trip.findMany({
+      include: {
+        agreement: { select: { id: true } },
+        events: { select: { eventCode: true } },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
   }
 

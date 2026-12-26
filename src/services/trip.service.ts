@@ -8,6 +8,7 @@ import {
   CreateTripResponse,
   NextEventResponse,
   TripEventResponse,
+  TripSummaryResponse,
 } from '../types/api';
 import { buildTimelineCsv } from '../utils/csv';
 import { ConflictError, NotFoundError } from '../utils/errors';
@@ -34,6 +35,45 @@ export class TripService {
       trip_id: trip.id,
       status: 'open',
     };
+  }
+
+  async listTrips(): Promise<TripSummaryResponse[]> {
+    const [trips, catalogue] = await Promise.all([
+      this.tripRepo.findAllWithSummary(this.prisma),
+      this.catalogueRepo.findAll(this.prisma),
+    ]);
+    const requiredCodes = new Set(
+      catalogue.filter((entry) => entry.isFixedSequence).map((entry) => entry.code),
+    );
+    const totalRequired = requiredCodes.size;
+
+    return trips.map((trip) => {
+      const distinctRequired = new Set<string>();
+      let loadingCount = 0;
+      for (const ev of trip.events) {
+        if (requiredCodes.has(ev.eventCode)) {
+          distinctRequired.add(ev.eventCode);
+        }
+        if (ev.eventCode === 'loading_completed') {
+          loadingCount += 1;
+        }
+      }
+
+      return {
+        trip_id: trip.id,
+        origin: trip.origin,
+        destination: trip.destination,
+        planned_start: trip.plannedStart ? formatUtcIso(trip.plannedStart) : null,
+        planned_end: trip.plannedEnd ? formatUtcIso(trip.plannedEnd) : null,
+        status: trip.status,
+        created_at: formatUtcIso(trip.createdAt),
+        closed_at: trip.closedAt ? formatUtcIso(trip.closedAt) : null,
+        has_agreement: trip.agreement !== null,
+        completed_events: distinctRequired.size,
+        total_required_events: totalRequired,
+        loading_count: loadingCount,
+      };
+    });
   }
 
   async recordAgreement(tripId: number, input: CreateAgreementInput): Promise<AgreementResponse> {

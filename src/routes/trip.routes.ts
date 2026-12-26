@@ -11,6 +11,7 @@ import {
 export function createTripRouter(controller: TripController): Router {
   const router = Router();
 
+  router.get('/', controller.list);
   router.post('/', validateBody(createTripSchema), controller.create);
   router.post(
     '/:id/agreement',

@@ -48,6 +48,27 @@ describe('Shipment Event Tracker API (integration)', () => {
       });
     });
 
+    it('lists created trips with live progress summary for the dashboard helper route', async () => {
+      const empty = await request(app).get('/trips').expect(200);
+      expect(empty.body).toEqual([]);
+
+      const tripId = await createOpenTrip(app, 'Chennai', 'Kolkata');
+      await recordEventsThrough(app, tripId, 4);
+
+      const list = await request(app).get('/trips').expect(200);
+      expect(list.body).toHaveLength(1);
+      expect(list.body[0]).toMatchObject({
+        trip_id: tripId,
+        origin: 'Chennai',
+        destination: 'Kolkata',
+        status: 'open',
+        has_agreement: true,
+        completed_events: 4,
+        total_required_events: 7,
+        loading_count: 0,
+      });
+    });
+
     it('rejects malformed JSON and invalid trip payloads with 400 and plain error messages', async () => {
       const badJson = await request(app)
         .post('/trips')

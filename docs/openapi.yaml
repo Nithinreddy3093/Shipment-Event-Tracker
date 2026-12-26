@@ -40,6 +40,52 @@ paths:
                     example: ok
 
   /trips:
+    get:
+      tags: [Trips]
+      summary: List trips with summary progress (helper endpoint for dashboard)
+      description: Optional helper route used by the web dashboard. Returns real PostgreSQL trips ordered newest first.
+      responses:
+        '200':
+          description: List of trips with progress summary
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    trip_id:
+                      type: integer
+                    origin:
+                      type: string
+                    destination:
+                      type: string
+                    planned_start:
+                      type: string
+                      format: date-time
+                      nullable: true
+                    planned_end:
+                      type: string
+                      format: date-time
+                      nullable: true
+                    status:
+                      type: string
+                      enum: [open, closed]
+                    created_at:
+                      type: string
+                      format: date-time
+                    closed_at:
+                      type: string
+                      format: date-time
+                      nullable: true
+                    has_agreement:
+                      type: boolean
+                    completed_events:
+                      type: integer
+                    total_required_events:
+                      type: integer
+                    loading_count:
+                      type: integer
     post:
       tags: [Trips]
       summary: Create a new freight trip
