@@ -1,6 +1,12 @@
 # Shipment Event Tracker
 
-A production-minded HTTP REST API for recording freight trip events in a strict sequence, enforcing idempotent retries, preventing duplicate gate register numbers across trips, exporting IST timelines as CSV, and controlling trip closure.
+A production-minded HTTP REST API for recording freight trip events in a strict sequence, enforcing idempotent retries, preventing duplicate gate register numbers across trips, exporting IST timelines as CSV, and controlling trip closure — paired with a lightweight React dashboard and Swagger UI.
+
+- **Live Dashboard:** https://shipment-event-tracker.onrender.com
+- **Live Swagger UI:** https://shipment-event-tracker.onrender.com/docs
+- **Health Check:** https://shipment-event-tracker.onrender.com/health
+
+*(Render free-tier instances sleep after ~15 minutes of inactivity; the first request after sleep takes ~30–60 seconds.)*
 
 ## Technology Stack
 
@@ -100,6 +106,9 @@ docker compose down
 | `DATABASE_URL` | — | PostgreSQL connection string for the API |
 | `TEST_DATABASE_URL` | — | PostgreSQL connection string used by integration tests |
 | `CLOCK_SKEW_MINUTES` | `2` | Maximum allowed future skew for `occurred_at` |
+| `CORS_ORIGIN` | *(empty — same-origin)* | Optional comma-separated list of allowed browser origins |
+
+Every HTTP response also includes an `X-Request-Id` header (echoed if provided and safe, otherwise generated) paired with single-line structured JSON request logs outside test runs.
 
 ## API Endpoints
 

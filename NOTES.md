@@ -35,9 +35,10 @@
    - All 7 seeded events have `is_fixed_sequence = true`, so `PUT /catalogue/:code` with `{ "active": false }` returns `409`.
    - The second sentence is still enforced during `POST /trips/:id/events`: if an event's `active` column is `false` in the database (for example, flipped by an admin script or for future non-sequence optional events), recording it is refused with `409`.
 
-8. **CSV `Recorded By` field:**
+8. **CSV `Recorded By` field & formula-injection guard:**
    - The specification does not define authentication or user accounts.
-   - `POST /trips/:id/events` accepts an optional `X-Recorded-By` header (trimmed, max 100 chars) and defaults to `"system"`.
+   - `POST /trips/:id/events` accepts an optional `X-Recorded-By` header (control characters stripped, trimmed, max 100 chars) and defaults to `"system"`.
+   - String CSV fields starting with `=`, `+`, `-`, `@`, `\t`, or `\r` are prefixed with `'` (CWE-1236 defense) before RFC 4180 quoting so opening `timeline.csv` in Excel/Sheets cannot execute formulas.
 
 9. **Agreement uniqueness:**
    - `POST /trips/:id/agreement` creates one immutable agreement per trip (`trip_id` unique). Attempting to submit a second agreement returns `409` so legal terms cannot silently change after capacity lock.
@@ -58,10 +59,9 @@
 ## 3. Known Limitations
 
 - **No authentication or RBAC:** Any caller can create trips, edit the catalogue, record events, and supply `X-Recorded-By`.
-- **Single-database monolith:** No background job queue, metrics, or distributed tracing. Appropriate for this problem size, though production deployment would add structured logging (e.g., Pino) and request correlation IDs.
+- **Single-database monolith:** No background job queue or distributed tracing. Lightweight `X-Request-Id` correlation and single-line JSON request logging are included.
 - **No pagination on `GET /trips/:id/events` or `GET /trips`:** Each trip typically has 7 to a few dozen events (including repeated loads), so returning the full list is fine today.
 - **Dashboard helper route `GET /trips`:** Added solely so the optional React dashboard can display real trips from PostgreSQL; all 9 assignment routes and business rules remain unchanged.
-- **No CSV formula-injection prefixing:** Standard RFC 4180 quoting is used. If untrusted user input were allowed into `Recorded By` or catalogue names in a spreadsheet-heavy workflow, prefixing leading `=`, `+`, `-`, `@` characters should be evaluated.
 
 ## 4. What I Would Build Next
 
