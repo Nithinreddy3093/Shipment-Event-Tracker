@@ -9,6 +9,7 @@ import YAML from 'yaml';
 import { CatalogueController } from './controllers/catalogue.controller';
 import { TripController } from './controllers/trip.controller';
 import { errorHandler, notFoundHandler } from './middleware/error-handler';
+import { requestLogger } from './middleware/request-logger';
 import { CatalogueRepository } from './repositories/catalogue.repository';
 import { EventRepository } from './repositories/event.repository';
 import { TripRepository } from './repositories/trip.repository';
@@ -20,6 +21,7 @@ import { TripService } from './services/trip.service';
 export interface AppDependencies {
   prisma: PrismaClient;
   clockSkewMinutes?: number;
+  corsOrigins?: string[];
 }
 
 function loadOpenApiSpec(): Record<string, unknown> | null {
@@ -36,12 +38,21 @@ function loadOpenApiSpec(): Record<string, unknown> | null {
   return null;
 }
 
-export function createApp({ prisma, clockSkewMinutes = 2 }: AppDependencies): Express {
+export function createApp({
+  prisma,
+  clockSkewMinutes = 2,
+  corsOrigins = [],
+}: AppDependencies): Express {
   const app = express();
 
   app.disable('x-powered-by');
+  app.use(requestLogger);
   app.use(helmet());
-  app.use(cors());
+  app.use(
+    cors({
+      origin: corsOrigins.length > 0 ? corsOrigins : false,
+    }),
+  );
   app.use(express.json({ limit: '1mb' }));
 
   const tripRepo = new TripRepository();

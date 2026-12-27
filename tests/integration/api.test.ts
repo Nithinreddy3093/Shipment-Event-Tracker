@@ -619,5 +619,26 @@ describe('Shipment Event Tracker API (integration)', () => {
       expect(lines[1]).toContain('dispatch-lead');
       expect(lines[1]).toMatch(/AM IST|PM IST/);
     });
+
+    it('echoes X-Request-Id, strips control chars from X-Recorded-By, and guards CSV formulas', async () => {
+      const tripId = await createOpenTrip(app);
+      const customReqId = 'trace-12345';
+
+      const eventRes = await request(app)
+        .post(`/trips/${tripId}/events`)
+        .set('X-Request-Id', customReqId)
+        .set('X-Recorded-By', '=SUM(1,2)')
+        .send({
+          event_code: 'demand_entry_recorded',
+          occurred_at: '2026-12-21T11:26:00Z',
+        })
+        .expect(201);
+
+      expect(eventRes.headers['x-request-id']).toBe(customReqId);
+
+      const csvRes = await request(app).get(`/trips/${tripId}/timeline.csv`).expect(200);
+      expect(csvRes.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
+      expect(csvRes.text).toContain('"\'=SUM(1,2)"');
+    });
   });
 });

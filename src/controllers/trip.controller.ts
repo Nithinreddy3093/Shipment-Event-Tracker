@@ -7,16 +7,25 @@ import {
   RecordEventInput,
 } from '../validators/trip.validator';
 
+function stripControlCharacters(value: string): string {
+  return Array.from(value)
+    .filter((ch) => {
+      const code = ch.charCodeAt(0);
+      return code >= 32 && code !== 127;
+    })
+    .join('');
+}
+
 function resolveRecordedBy(req: Request): string {
   const header = req.header('X-Recorded-By');
   if (!header) {
     return 'system';
   }
-  const trimmed = header.trim();
-  if (trimmed.length === 0) {
+  const cleaned = stripControlCharacters(header).trim();
+  if (cleaned.length === 0) {
     return 'system';
   }
-  return trimmed.slice(0, 100);
+  return cleaned.slice(0, 100);
 }
 
 export class TripController {

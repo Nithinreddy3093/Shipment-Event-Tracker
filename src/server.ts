@@ -5,6 +5,7 @@ import { prisma } from './config/prisma';
 const app = createApp({
   prisma,
   clockSkewMinutes: env.clockSkewMinutes,
+  corsOrigins: env.corsOrigins,
 });
 
 const server = app.listen(env.port, () => {

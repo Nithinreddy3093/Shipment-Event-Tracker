@@ -29,4 +29,13 @@ describe('csv utilities', () => {
   it('returns only the header row when there are no events', () => {
     expect(buildTimelineCsv([])).toBe('#,Event,Occurred At,Recorded At,Recorded By\n');
   });
+
+  it('neutralizes spreadsheet formula injection in string fields', () => {
+    expect(escapeCsvField("=cmd|' /C calc'!A0")).toBe("'=cmd|' /C calc'!A0");
+    expect(escapeCsvField('+1+1')).toBe("'+1+1");
+    expect(escapeCsvField('-2+3')).toBe("'-2+3");
+    expect(escapeCsvField('@SUM(A1:A2)')).toBe("'@SUM(A1:A2)");
+    expect(escapeCsvField('\t=1+1')).toBe("'\t=1+1");
+    expect(escapeCsvField(1)).toBe('1');
+  });
 });
