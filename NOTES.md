@@ -67,24 +67,23 @@
 
 1. **Authentication & authorization** (JWT/OIDC with roles such as dispatcher, gate operator, and admin) and automatic `recorded_by` attribution from the authenticated identity.
 2. **Audit log table** tracking catalogue renames, agreement amendments, and rejected state transitions for compliance review.
-3. **Structured logging & request IDs** (e.g., Pino) plus Prometheus/OpenTelemetry metrics.
-4. **Trip listing and filtering** (`GET /trips?status=open&origin=...`) with cursor pagination.
-5. **Optional minimal React dashboard** consuming the live REST API to display trip progress, next allowed event, timeline history, closure state, and CSV downloads.
-6. **Database backup and CI pipeline** (GitHub Actions running `lint`, `typecheck`, `test:coverage` against a PostgreSQL service container, and `docker build`).
+3. **Pagination & filtering on `GET /trips`** (`?status=open&origin=...` with cursor pagination) once trip volume grows beyond small operational lists.
+4. **Metrics & distributed tracing** (Prometheus/OpenTelemetry on top of the existing `X-Request-Id` and JSON request logs) plus automated database backups and alerting.
+5. **Rate limiting** on write endpoints and stricter operational error monitoring.
 
 ## 5. AI Usage Note
 
-- **Tools used:** Antigravity coding assistant (Gemini Helium High) for architecture planning, code drafting, test authoring, and OpenAPI documentation.
-- **Local verification:** Real PostgreSQL tests were executed locally using an ephemeral `embedded-postgres` runner outside the repository because Docker Desktop and PostgreSQL were not pre-installed on this Windows workstation. *(Note: `docker compose up --build` is provided in `Dockerfile` and `docker-compose.yml` for standard containerized startup.)*
+- **Tools used:** Antigravity coding assistant (Gemini Helium High) for architecture planning, code drafting, test authoring, OpenAPI documentation, and the optional React dashboard.
+- **Verification:** The initial full database run used an ephemeral `embedded-postgres` runner outside the repo; later verification ran directly against official PostgreSQL 16.16 portable binaries on Windows (`68/68` tests passing) and live on Render (PostgreSQL 18). *(Note: `docker compose up --build` is provided in `Dockerfile` and `docker-compose.yml`; Docker Desktop is not installed on this workstation, though the `Dockerfile` itself builds and runs on Render.)*
 
 ### Two Concrete Issues Found and Corrected During Development
 
-1. **Issue 1 — Event code `capacity_lock_confirm` vs `capacity_lock_confirmed`:**
-   - **What happened:** The OCR text extracted from page 1 of the PDF (and the initial brief derived from it) listed the fourth event code as `capacity_lock_confirm`, while Rule 5 on page 2 referenced `capacity_lock_confirmed`.
+1. **Prompt / output issue 1 — Event code `capacity_lock_confirm` vs `capacity_lock_confirmed`:**
+   - **Prompt context:** Initial assignment brief drafted from PDF text extraction said `capacity_lock_confirm` for row 4, conflicting with Rule 5 (`capacity_lock_confirmed`).
    - **How I noticed it:** I inspected the rendered screenshot of page 1 directly and saw that the narrow table column wrapped `capacity_lock_confirmed` across two lines (`capacity_lock_confirm` on line 1, `ed` on line 2).
    - **How I fixed it:** Used `capacity_lock_confirmed` consistently as the canonical code across `prisma/seed.ts`, business logic, tests, and `docs/openapi.yaml`, and documented the OCR line-wrap discrepancy in this file.
 
-2. **Issue 2 — Express/Zod TypeScript typing and Jest config without `ts-node`:**
-   - **What happened:** Initial generated configuration had `@types/express@^5` paired with `express@^4.21.2`, typed `validateBody`/`validateParams` with `ZodSchema<T>` (which fails TypeScript checks for schemas using `.transform(...)` because `_input` is `string` while `_output` is `Date`/`number`), and created `jest.config.ts` even though `ts-node` was not installed.
-   - **How I noticed it:** During `npm run typecheck` and `npm run test:unit`, TypeScript flagged incompatible `_input`/`_output` types on `createTripSchema`, `createAgreementSchema`, `recordEventSchema`, and `tripIdParamSchema`, and Jest failed trying to load `ts-node`.
-   - **How I fixed it:** Pinned `@types/express` to `^4.17.21`, updated `validateBody`/`validateParams` to accept `ZodTypeAny`, and switched `jest.config.ts` to `jest.config.cjs` so the test suite runs cleanly without adding an unnecessary `ts-node` dependency.
+2. **Prompt / output issue 2 — Express/Zod TypeScript typing and Jest config without `ts-node`:**
+   - **Prompt context:** Asking to scaffold Express 4 + Zod `.transform(...)` validators + Jest in TypeScript produced `@types/express@^5` paired with `express@^4.21.2`, `validateBody`/`validateParams` typed as `ZodSchema<T>` (incompatible with transforming `string` input to `Date`/`number` output), and a `jest.config.ts` requiring `ts-node`.
+   - **How I noticed it:** Running `npm run typecheck` and `npm run test:unit` immediately flagged incompatible `_input`/`_output` types on `createTripSchema`, `createAgreementSchema`, `recordEventSchema`, and `tripIdParamSchema`, and Jest failed looking for `ts-node`.
+   - **How I fixed it:** Pinned `@types/express` to `^4.17.21`, updated `validateBody`/`validateParams` to accept `ZodTypeAny`, and switched `jest.config.ts` to `jest.config.cjs` so tests run cleanly without adding `ts-node`.
